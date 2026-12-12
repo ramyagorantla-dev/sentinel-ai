@@ -1,0 +1,21 @@
+flowchart LR
+    Analyst[Security analyst] --> UI[React and Vite console]
+    UI -->|same-origin /api proxy| API[FastAPI service]
+    UI -->|optional Bearer token| Auth[API token middleware]
+    Auth --> API
+    API --> Router[LLM tool coordinator]
+    Router --> Email[Email and threat analysis]
+    Router --> URL[Deterministic URL checks]
+    Router --> Logs[CSV and text log analysis]
+    Router --> RAG[Knowledge retrieval]
+    RAG --> Chunk[Text extraction and overlapping chunks]
+    Chunk --> Embed[Ollama embeddings or Sentence Transformers]
+    Embed --> Vector[(ChromaDB or SQLite fallback)]
+    RAG --> Ollama[Ollama Qwen model]
+    Email --> Ollama
+    Router --> Ollama
+    Logs --> Ollama
+    API --> DB[(SQLite investigations and audit events)]
+    API --> Eval[24-case evaluation runner]
+    Eval --> Ollama
+    API --> PDF[Downloadable PDF report]
