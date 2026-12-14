@@ -16,7 +16,11 @@ def client(tmp_path, monkeypatch):
     async def no_embeddings(texts):
         return None
 
+    async def ollama_offline():
+        return False, 'Ollama disabled for tests', []
+
     monkeypatch.setattr(main, 'ollama', no_model)
+    monkeypatch.setattr(main, 'ollama_diagnostics', ollama_offline)
     monkeypatch.setattr(main, 'embed', no_embeddings)
     with TestClient(main.app) as test_client:
         yield test_client
@@ -122,3 +126,11 @@ def test_unexpected_errors_return_json(client, monkeypatch):
         response = raw_client.post('/api/analyze/url', json={'url': 'https://example.com'})
     assert response.status_code == 500
     assert 'Server error' in response.json()['detail']
+
+
+def test_model_output_format_differences_are_normalized():
+    result = main.validate_analysis({'severity': 'high', 'confidence': 85, 'summary': 'Phishing', 'indicators': 'Urgent language', 'steps': ['Report it']})
+    assert result['severity'] == 'High'
+    assert result['confidence'] == 0.85
+    assert result['indicators'] == ['Urgent language']
+    assert main.validate_analysis({'severity': 'extreme', 'confidence': 0.5, 'summary': 'x', 'indicators': [], 'steps': []}) is None

@@ -10,7 +10,7 @@ Sentinel AI helps a security analyst triage suspicious emails, links, login logs
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)
 ![Ollama](https://img.shields.io/badge/Ollama-qwen2.5%3A7b-000000)
 ![Python](https://img.shields.io/badge/Python-3.10--3.12-3776AB?logo=python&logoColor=white)
-![Tests](https://img.shields.io/badge/API%20tests-12%20passing-2E9E6A)
+![Tests](https://img.shields.io/badge/API%20tests-13%20passing-2E9E6A)
 
 ---
 
@@ -132,7 +132,7 @@ Open **Demo Center** (or **Launch demo** on the Overview page) for five ready-ma
 
 ## Evaluation
 
-The Evaluation Lab runs `data/evaluation_dataset.json`: 24 hand-written cases (12 malicious, 12 benign, including hard negatives such as security-awareness training that quotes phishing language). Each case runs twice, without and with retrieved context, and the per-case table marks any case where the model did not answer ("Fallback used").
+The Evaluation Lab runs `data/evaluation_dataset.json`: 24 hand-written cases (12 malicious, 12 benign, including hard negatives such as security-awareness training that quotes phishing language). Each case is sent to the model on its own, twice (without and with retrieved context), and the per-case table marks any case where the model did not answer ("Fallback used").
 
 The first recorded run happened with Ollama unreachable, so it measured only the rule-based fallback: **37.5% accuracy, 28.6% precision, 16.7% recall, 21.1% F1**. That run is useful as a baseline: the rules missed context-heavy attacks such as a supplier payment-detail change, and flagged a training email that quoted phishing phrases. Those are the gaps the model and RAG are meant to close. A full Qwen-backed benchmark is the next step; the method is in [`docs/evaluation_protocol.md`](docs/evaluation_protocol.md).
 
@@ -143,7 +143,9 @@ The first recorded run happened with Ollama unreachable, so it measured only the
 .venv/bin/python -m pytest
 ```
 
-12 API tests cover health checks, dashboard persistence, log correlation, URL checks (including lookalike domains), safe URL handling, multi-tool agent routing, cited knowledge retrieval, the incident lifecycle with audit entries, evaluation labeling, PDF output, token enforcement and JSON error responses. The model is mocked off, so tests run without Ollama.
+On Windows, if ChromaDB can't be installed, install only the test runner: `.venv\Scripts\python -m pip install pytest`, then `.venv\Scripts\python -m pytest`.
+
+13 API tests cover health checks, dashboard persistence, log correlation, URL checks (including lookalike domains), safe URL handling, multi-tool agent routing, cited knowledge retrieval, the incident lifecycle with audit entries, evaluation labeling, PDF output, token enforcement, JSON error responses and normalization of model output. The model is mocked off, so tests run without Ollama.
 
 ## Project structure
 
