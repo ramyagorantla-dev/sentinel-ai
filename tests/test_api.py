@@ -101,3 +101,24 @@ def test_api_token_is_enforced_for_data_routes(client, monkeypatch):
     assert client.get('/api/dashboard').status_code == 401
     assert client.get('/api/dashboard', headers={'Authorization': 'Bearer test-token'}).status_code == 200
     assert client.get('/api/health').status_code == 200
+
+
+def test_url_checks_catch_lookalikes_without_false_shortener_flags():
+    flags, severity = main.url_checks('https://secure-paypaI.example-account.com/confirm')
+    assert severity == 'High'
+    assert any('lookalike' in f for f in flags)
+    assert not any('shortener' in f for f in flags)
+    assert main.url_checks('https://www.paypal.com/signin') == ([], 'Low')
+    assert main.url_checks('https://pineapple.com')[1] == 'Low'
+    assert any('non-ASCII' in f for f in main.url_checks('https://раураl.com/login')[0])
+    assert any('shortener' in f for f in main.url_checks('https://bit.ly/abc')[0])
+
+
+def test_unexpected_errors_return_json(client, monkeypatch):
+    def boom(raw):
+        raise RuntimeError('simulated failure')
+    monkeypatch.setattr(main, 'url_checks', boom)
+    with TestClient(main.app, raise_server_exceptions=False) as raw_client:
+        response = raw_client.post('/api/analyze/url', json={'url': 'https://example.com'})
+    assert response.status_code == 500
+    assert 'Server error' in response.json()['detail']

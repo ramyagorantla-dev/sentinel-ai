@@ -29,6 +29,17 @@ async def lifespan(_app):
 app = FastAPI(title='Sentinel AI API', version='1.0.0', description='Local-first AI cybersecurity investigation service',lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=False, allow_methods=['GET','POST','PATCH','OPTIONS'], allow_headers=['Authorization','Content-Type'])
 
+import logging, traceback
+from fastapi import Request
+from fastapi.responses import JSONResponse
+log = logging.getLogger('sentinel')
+
+@app.exception_handler(Exception)
+async def unhandled_error(request: Request, exc: Exception):
+    """Return JSON for unexpected errors so the UI shows a readable message instead of a parse error."""
+    log.error('Unhandled error on %s: %s\n%s', request.url.path, exc, traceback.format_exc())
+    return JSONResponse(status_code=500, content={'detail': f'Server error in {request.url.path}: {type(exc).__name__}. See the [api] terminal output for details.'})
+
 @app.middleware('http')
 async def protect_api(request, call_next):
     if API_TOKEN and request.url.path.startswith('/api/') and request.url.path != '/api/health':
@@ -161,21 +172,46 @@ async def analyze_text(text: str, phishing=False):
         base['engine']=f'Deterministic fallback (invalid {MODEL} output)';base['mode']='schema validation fallback'
     return base
 
+SHORTENERS={'bit.ly','tinyurl.com','t.co','goo.gl','rb.gy','is.gd','ow.ly','cutt.ly','buff.ly','shorturl.at'}
+BRANDS={'paypal':('paypal.com',),'microsoft':('microsoft.com','microsoftonline.com','live.com','office.com'),'apple':('apple.com','icloud.com'),'google':('google.com','googleusercontent.com','gmail.com'),'amazon':('amazon.com','amazonaws.com'),'netflix':('netflix.com',),'outlook':('outlook.com','office.com','live.com')}
+_LOOKALIKE=[('rn','m'),('vv','w'),('0','o'),('1','l'),('i','l'),('|','l')]
+
+def _skeleton(text: str) -> str:
+    """Collapse common lookalike characters so 'paypaI' and 'paypal' compare equal."""
+    out=text.lower()
+    for a,b in _LOOKALIKE: out=out.replace(a,b)
+    return out
+
+def _is_official(host: str, domains) -> bool:
+    return any(host==d or host.endswith('.'+d) for d in domains)
+
 def url_checks(raw: str):
     flags=[]
     try:
-        p=urlparse(raw if '://' in raw else 'http://'+raw); host=p.hostname or ''
-        if p.scheme!='https': flags.append('URL does not use HTTPS')
+        has_scheme='://' in raw or raw.lower().startswith(('javascript:','data:','file:','vbscript:'))
+        p=urlparse(raw if has_scheme else 'http://'+raw)
+        try: host=(p.hostname or '').rstrip('.')
+        except ValueError: host=''
+        if not host: flags.append('URL has no valid hostname')
+        if p.scheme not in ('http','https'): flags.append(f'Unusual URL scheme: {p.scheme or "none"}')
+        elif p.scheme!='https': flags.append('URL does not use HTTPS')
         if re.fullmatch(r'\d{1,3}(?:\.\d{1,3}){3}',host): flags.append('Hostname is a direct IP address')
         if host.startswith('xn--') or '.xn--' in host: flags.append('Punycode hostname may conceal characters')
+        if any(ord(ch)>127 for ch in host): flags.append('Hostname contains non-ASCII characters that may imitate a real brand')
         if host.count('.')>=4: flags.append('Unusually deep subdomain structure')
-        if re.search(r'(login|verify|secure|account|update|confirm|wallet)',p.path,re.I): flags.append('Path contains a credential or account action term')
-        if re.search(r'(bit\.ly|tinyurl|t\.co|goo\.gl|rb\.gy)',host): flags.append('Known URL shortener obscures final destination')
-        if re.search(r'(paypal|microsoft|apple|google|amazon|bank)',host,re.I) and not re.search(r'(paypal|microsoft|apple|google|amazon|bank)\.(com|org|net)$',host,re.I): flags.append('Brand-like hostname may be an impersonation')
+        official=any(_is_official(host,d) for d in BRANDS.values())
+        if not official and re.search(r'(login|signin|verify|secure|account|update|confirm|wallet|password)',p.path,re.I): flags.append('Path contains a credential or account action term')
+        if host in SHORTENERS or any(host.endswith('.'+s) for s in SHORTENERS): flags.append('Known URL shortener obscures final destination')
+        skel=_skeleton(host)
+        for brand,domains in BRANDS.items():
+            if _is_official(host,domains): continue
+            pattern=rf'(?<![a-z]){brand}' if brand=='apple' else brand
+            if re.search(pattern,host): flags.append(f'Hostname uses the {brand} brand name but is not {domains[0]}'); break
+            if re.search(rf'(?<![a-z]){_skeleton(brand)}',skel): flags.append(f'Hostname imitates {brand} with lookalike characters'); break
         if '@' in p.netloc: flags.append('URL contains user-info before hostname')
         if len(raw)>150: flags.append('Unusually long URL')
     except Exception: flags.append('URL could not be parsed')
-    sev='High' if len(flags)>=3 else 'Medium' if len(flags)>=1 else 'Low'
+    sev='High' if len(flags)>=3 or any(k in f for f in flags for k in ('lookalike','non-ASCII','brand name')) else 'Medium' if len(flags)>=1 else 'Low'
     return flags,sev
 
 @app.get('/api/health')

@@ -1,109 +1,184 @@
 # Sentinel AI
 
-Sentinel AI is a local-first cybersecurity investigation demo built with React, Vite, Tailwind CSS, Framer Motion, Recharts and FastAPI. It combines deterministic security checks with Ollama structured generation, local embeddings and a persistent ChromaDB knowledge store.
+**A local-first AI assistant for cybersecurity threat investigation.**
 
-## Features
+Sentinel AI helps a security analyst triage suspicious emails, links, login logs and incident notes. It pairs a local language model (Qwen 2.5 on Ollama) with deterministic security checks, a tool-using agent and retrieval-augmented generation (RAG) over NIST, CISA and MITRE guidance. Everything runs on one laptop: no cloud API, no API keys, and no data leaves the device.
 
-- Live SOC dashboard, investigation analytics, severity distribution and recent analysis queue
-- Threat and phishing analysis with schema-constrained LLM output and heuristic fallback
-- URL inspection with deterministic hostname and link checks (the app does not visit submitted URLs)
-- CSV/TXT log upload and authentication anomaly analysis
-- PDF, Markdown and text knowledge ingestion, chunking, embeddings, vector retrieval and source citations
-- Conversational assistant with recent conversation context
-- Dynamic coordinator that chooses email, URL, log and knowledge retrieval tools
-- SQLite-backed investigations, incident status management and audit events
-- 24-case labeled evaluation sample with per-case error display, accuracy, precision, recall, F1, JSON validity, latency and fallback accounting
-- Direct PDF report download with findings and response steps
-- Optional environment-configured API bearer token and restricted development CORS
-- Five presentation scenarios in the Demo Center
+> Built as a Master's in Computer Science final project at Rowan University by **Darshith, Ramya Gorantla and Pramod**.
 
-## Requirements
+![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)
+![Ollama](https://img.shields.io/badge/Ollama-qwen2.5%3A7b-000000)
+![Python](https://img.shields.io/badge/Python-3.10--3.12-3776AB?logo=python&logoColor=white)
+![Tests](https://img.shields.io/badge/API%20tests-12%20passing-2E9E6A)
 
-- Node.js 20+ and npm
-- Python 3.10+
-- Ollama (optional for the deterministic demo; required for genuine local LLM responses)
-- 8 GB RAM recommended for `qwen2.5:7b`; a smaller Ollama model can be configured
+---
 
-## VS Code setup
+## What it does
 
-1. Open this folder in VS Code.
-2. In one terminal, create and activate a virtual environment, then install the API packages:
+| Workspace | What the analyst gets |
+| --- | --- |
+| **AI Threat Analyzer / Phishing Detector** | Severity, confidence, indicators and response steps for an email or incident, as schema-validated JSON |
+| **URL Analyzer** | Checks for brand impersonation, lookalike characters (`paypaI` vs `paypal`), punycode and non-ASCII hosts, IP literals, shorteners and credential paths. The link is **never visited** |
+| **Log Intelligence** | Upload CSV/TXT login logs; flags repeated failures and failures followed by a success from the same source |
+| **AI Assistant** | Answers grounded in the knowledge base, with numbered source citations |
+| **Agent Workspace** | A coordinator that picks which tools to run (email, URL, log, knowledge retrieval) and combines their findings |
+| **Incident Copilot** | Saves results as incidents with Open / Investigating / Resolved status and an audit trail |
+| **Evaluation Lab** | Runs 24 labeled cases with and without RAG; reports accuracy, precision, recall, F1, JSON validity, latency and fallback count |
+| **Reports** | Downloads a PDF investigation report |
 
-   ```bash
-   python3 -m venv .venv
-   source .venv/bin/activate
-   pip install -r backend/requirements.txt
-   ```
+## Architecture
 
-   On Windows PowerShell use `.venv\Scripts\Activate.ps1`.
+```mermaid
+flowchart LR
+    A[Analyst] --> UI[React web app<br/>Vite · Tailwind]
+    UI -->|/api| API[FastAPI service<br/>validation · token auth · audit log]
+    API --> C{Agent coordinator<br/>fixed tool allowlist}
+    C --> T1[Email analysis]
+    C --> T2[URL inspection]
+    C --> T3[Log analysis]
+    C --> T4[RAG retrieval]
+    T1 & T2 & T3 --> LLM[Ollama<br/>qwen2.5:7b]
+    T4 --> V[(ChromaDB<br/>playbook vectors)]
+    V -.embeddings.- E[nomic-embed-text]
+    API --> DB[(SQLite<br/>investigations · incidents · audit)]
+```
 
-3. Install Ollama, then pull the chat and embedding models once:
+**Design principle: detect with code, explain with the model.** Deterministic checks produce the evidence; the model interprets it. Every result shows which engine produced it, so a rule-based fallback is never presented as an AI answer.
 
-   ```bash
-   ollama pull qwen2.5:7b
-   ollama pull nomic-embed-text
-   ```
+### How RAG works
 
-   `npm run dev` checks whether Ollama is already running and starts `ollama serve` when needed. Ollama must be installed and available on your PATH. Set `OLLAMA_URL`, `OLLAMA_MODEL` or `OLLAMA_EMBED_MODEL` in your environment to use other local model names. No API keys are used.
+1. Five curated playbooks in `docs/knowledge_base/` (phishing, identity attacks, endpoint and ransomware, URL and network, incident response) are indexed on first use. Analysts can upload more PDF, Markdown, TXT or CSV files.
+2. Text is split into 900-character chunks with 120-character overlap.
+3. Chunks are embedded with `nomic-embed-text` and stored in ChromaDB (SQLite fallback).
+4. The two most relevant chunks are added to the prompt as labeled, untrusted context.
+5. Answers cite their sources with relevance scores.
 
-4. Start both services from the project root:
+### Safeguards
 
-   ```bash
-   npm run dev
-   ```
+- **Structured output:** a Pydantic schema validates severity, confidence (0–1), summary, indicators and steps. Invalid model output falls back to clearly labeled rules.
+- **Prompt-injection awareness:** emails, logs and retrieved passages are marked as untrusted data in every prompt.
+- **Bounded agent:** no shell access, no arbitrary code, no URL fetching, no automatic containment.
+- **Access control:** optional bearer token (`SENTINEL_API_TOKEN`); production mode refuses to start without one. CORS is restricted to the local app.
+- **Human in the loop:** an analyst reviews every result before it becomes an incident.
 
-   This starts Ollama if needed, FastAPI on `127.0.0.1:8000` and Vite on `127.0.0.1:5173`. Keep this terminal open while using the app; press Ctrl+C to stop the services started by this command. The script uses the project's `.venv` automatically when present.
+## Example: Microsoft 365 credential phishing
 
-   You can also run the services separately if preferred. Start the backend with the virtual environment activated:
+Input: *"Urgent: Your Microsoft 365 account will be disabled today. Verify immediately: http://microsoft-security-check.ru/login. Enter your password to keep access."*
 
-   ```bash
-   uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
-   ```
+| Field | Result |
+| --- | --- |
+| Engine | Ollama · qwen2.5:7b |
+| Severity | **High** · 85% confidence |
+| Indicators | Suspicious URL, request for immediate password verification, threat of account disablement, official-sounding but unverified domain |
+| Next steps | Do not click the link or enter details; visit the official Microsoft 365 sign-in page directly; report the message to the security team |
 
-   Then run `npm run dev:web` in another terminal. Install frontend packages first with `npm install` if they are not installed yet. `npm run dev:web` starts only Vite and will show proxy errors unless the API is already running.
+## Tech stack
 
-5. Open `http://127.0.0.1:5173`. Use **System status → Check & connect** to recheck the API and start Ollama if its local service is not running. This does not install or download a missing model. API documentation is at `http://127.0.0.1:8000/docs`.
+| Layer | Technology |
+| --- | --- |
+| Frontend | React 18, Vite, Tailwind CSS, Recharts, Framer Motion, Lucide |
+| Backend | FastAPI, Pydantic, Uvicorn, httpx, ReportLab |
+| AI | Ollama with `qwen2.5:7b` (chat) and `nomic-embed-text` (embeddings) |
+| Retrieval | ChromaDB, with SQLite and Sentence Transformers fallbacks |
+| Storage | SQLite |
+| Testing | pytest + FastAPI TestClient |
 
-If Vite reports `http proxy error` or `ECONNREFUSED 127.0.0.1:8000`, the API process did not start or exited. Check the `[api]` output in the `npm run dev` terminal; common causes are missing Python packages or an occupied port 8000. Install the API requirements in `.venv` and rerun `npm run dev`.
+## Run it locally
 
-## API access control
-
-For a private local demo, the API binds to localhost and no token is required. To enable the shared bearer-token safeguard, set `SENTINEL_API_TOKEN` in the shell before launching. The app's **SA** button prompts for that token and stores it in the current browser's local storage. Set `SENTINEL_ENV=production` to make startup fail when the token is missing. Never commit a token. This is a single shared secret for a classroom/demo deployment; production clients still need SSO, user roles, tenant isolation, a managed secret store, and deployment-level network controls.
-
-## Tests and submission files
-
-Install test dependencies and run the API regression suite:
+**Requirements:** Node.js 20+, Python 3.10–3.12, [Ollama](https://ollama.com), about 8 GB of free RAM for the 7B model.
 
 ```bash
-.venv/bin/pip install -r backend/requirements-dev.txt
+git clone https://github.com/ramyagorantla-dev/sentinel-ai.git
+cd sentinel-ai
+
+ollama pull qwen2.5:7b
+ollama pull nomic-embed-text
+
+python -m venv .venv
+# macOS / Linux
+.venv/bin/python -m pip install -r backend/requirements.txt
+# Windows (PowerShell)
+.venv\Scripts\python -m pip install -r backend\requirements.txt
+
+npm install
+npm run dev
+```
+
+Open **http://127.0.0.1:5173**. `npm run dev` starts Ollama if needed, the API on port 8000 and the web app on port 5173. The sidebar's **System status** shows whether the model is connected; **Check & connect** retries. API docs are at http://127.0.0.1:8000/docs.
+
+<details>
+<summary>Troubleshooting</summary>
+
+- **`chroma-hnswlib` fails to build on Windows:** ChromaDB's prebuilt Windows packages stop at Python 3.12. Use Python 3.12, or install everything except `chromadb`; the app then stores vectors in SQLite automatically and the Knowledge Base page shows "SQLite fallback".
+- **Sidebar says "Unavailable · fallback":** Ollama isn't running or the model isn't pulled. Run `ollama list` to check.
+- **`ECONNREFUSED 127.0.0.1:8000`:** the API didn't start. Look at the `[api]` lines in the terminal; usually a missing package or port 8000 already in use.
+- **Slow first answer:** the model loads into memory on first use; later answers are faster.
+</details>
+
+### Configuration
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `OLLAMA_URL` | `http://127.0.0.1:11434` | Ollama server address |
+| `OLLAMA_MODEL` | `qwen2.5:7b` | Chat model |
+| `OLLAMA_EMBED_MODEL` | `nomic-embed-text` | Embedding model |
+| `SENTINEL_API_TOKEN` | *(unset)* | Enables bearer-token protection on data routes |
+| `SENTINEL_ENV` | `development` | Set to `production` to require a token |
+
+## Try it
+
+Open **Demo Center** (or **Launch demo** on the Overview page) for five ready-made scenarios: a credential-theft email, a legitimate vendor notice, a suspicious login burst, a RAG question and an agent investigation. `data/demo_logs.csv` is a sample log file for Log Intelligence.
+
+## Evaluation
+
+The Evaluation Lab runs `data/evaluation_dataset.json`: 24 hand-written cases (12 malicious, 12 benign, including hard negatives such as security-awareness training that quotes phishing language). Each case runs twice, without and with retrieved context, and the per-case table marks any case where the model did not answer ("Fallback used").
+
+The first recorded run happened with Ollama unreachable, so it measured only the rule-based fallback: **37.5% accuracy, 28.6% precision, 16.7% recall, 21.1% F1**. That run is useful as a baseline: the rules missed context-heavy attacks such as a supplier payment-detail change, and flagged a training email that quoted phishing phrases. Those are the gaps the model and RAG are meant to close. A full Qwen-backed benchmark is the next step; the method is in [`docs/evaluation_protocol.md`](docs/evaluation_protocol.md).
+
+## Tests
+
+```bash
+.venv/bin/python -m pip install -r backend/requirements-dev.txt
 .venv/bin/python -m pytest
-npm run build
 ```
 
-Generate the editable Word paper and PowerPoint deck:
+12 API tests cover health checks, dashboard persistence, log correlation, URL checks (including lookalike domains), safe URL handling, multi-tool agent routing, cited knowledge retrieval, the incident lifecycle with audit entries, evaluation labeling, PDF output, token enforcement and JSON error responses. The model is mocked off, so tests run without Ollama.
 
-```bash
-.venv/bin/python scripts/build_editable_submission.py
+## Project structure
+
+```
+backend/            FastAPI service (main.py) and Python requirements
+src/                React app (App.jsx)
+data/               Evaluation dataset and sample logs
+docs/
+  knowledge_base/   Five playbooks indexed for RAG
+  final_project_paper.md, evaluation_protocol.md, demo_script.md, architecture.mmd
+scripts/dev-all.mjs Starts Ollama, the API and the web app together
+tests/              API test suite
 ```
 
-Generate the final paper PDF, presentation PDF, and source ZIP:
+## Limitations
 
-```bash
-.venv/bin/python scripts/build_submission.py
-```
+- The evaluation set is small and synthetic, so it tests the pipeline rather than real-world accuracy.
+- URL checks are text heuristics, not a reputation service. They do not check domain age, certificates or threat feeds.
+- Log analysis is not a SIEM and does not yet model time windows or location baselines.
+- Model confidence values are not calibrated probabilities.
+- The bearer token is a single shared secret for a classroom deployment, not enterprise identity management. Do not expose the development server to a public network.
 
-Files are written to `submission/`. The paper clearly labels the observed offline fallback experiment; run the Evaluation Lab with Ollama available before claiming Qwen model results.
+Sentinel AI is an educational decision aid. It never takes containment actions, and every finding should be reviewed by an analyst.
 
-## RAG and local data
+## Team
 
-The Knowledge Base accepts searchable PDFs, Markdown, TXT and CSV files up to 15 MB. On first use it automatically indexes the five curated defensive references in `docs/knowledge_base/`: phishing triage, identity threats, endpoint/ransomware response, URL/network investigation, and evidence handling. These appear in the Knowledge Base list and are cited by the assistant. Add organization-specific policy or playbooks with the upload control. Ollama's `nomic-embed-text` endpoint supplies embeddings. ChromaDB persists uploaded vectors in `backend/data/chroma`; if vector storage is unavailable, the API stores chunks in SQLite and uses local embeddings or lexical retrieval. SQLite data is stored in `backend/data/sentinel.db`.
+- **Darshith**
+- **Ramya Gorantla** · [GitHub](https://github.com/ramyagorantla-dev)
+- **Pramod**
 
-## Demonstration
+## References
 
-Open **Demo Center** and load the five sample scenarios. Run the loaded phishing, legitimate email, log or agent prompts in their respective workspaces. Ask the assistant about password spraying, phishing evidence, suspicious endpoint activity, or containment; inspect the retrieved source citations. Run the Evaluation Lab to see actual locally measured metrics for the bundled labeled set. For reports, use **Reports → Download PDF report**.
-
-The dashboard reads recorded analysis data from the API and displays an empty state until real analyses have been run. Ollama availability and deterministic fallback mode are shown separately. The synthetic evaluation set is not a production benchmark; see `docs/evaluation_protocol.md` and `docs/final_project_paper.md` for the methodology and current measured limitations.
-
-## Notes
-
-This project is an educational investigation aid, not an automated response system. It does not execute containment actions, follow URLs, or send content to hosted services. Review findings with an analyst before acting. For stronger privacy, keep Ollama bound to localhost and protect the API before exposing it to a network.
+- Lewis et al., [Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks](https://arxiv.org/abs/2005.11401), NeurIPS 2020
+- Yao et al., [ReAct: Synergizing Reasoning and Acting in Language Models](https://arxiv.org/abs/2210.03629), 2022
+- Qwen Team, [Qwen2.5 Technical Report](https://arxiv.org/abs/2412.15115), 2024
+- NIST, [SP 800-61 Rev. 3: Incident Response Recommendations](https://csrc.nist.gov/pubs/sp/800/61/r3/final), 2025
+- CISA and NCSC, [Phishing Guidance: Stopping the Attack Cycle at Phase One](https://www.cisa.gov/resources-tools/resources/phishing-guidance-stopping-attack-cycle-phase-one)
+- MITRE, [ATT&CK Enterprise Matrix](https://attack.mitre.org/matrices/enterprise/)
