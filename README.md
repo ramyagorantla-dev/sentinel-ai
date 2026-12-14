@@ -4,7 +4,7 @@
 
 Sentinel AI helps a security analyst triage suspicious emails, links, login logs and incident notes. It pairs a local language model (Qwen 2.5 on Ollama) with deterministic security checks, a tool-using agent and retrieval-augmented generation (RAG) over NIST, CISA and MITRE guidance. Everything runs on one laptop: no cloud API, no API keys, and no data leaves the device.
 
-> Built as a Master's in Computer Science final project at Rowan University by **Darshith, Ramya Gorantla and Pramod**.
+> Designed and built by **[Ramya Gorantla](https://github.com/ramyagorantla-dev)** as a Master's in Computer Science final project at Rowan University.
 
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)
@@ -168,11 +168,11 @@ tests/              API test suite
 
 Sentinel AI is an educational decision aid. It never takes containment actions, and every finding should be reviewed by an analyst.
 
-## Team
+## Author
 
-- **Darshith**
-- **Ramya Gorantla** · [GitHub](https://github.com/ramyagorantla-dev)
-- **Pramod**
+**Ramya Gorantla** · [GitHub](https://github.com/ramyagorantla-dev)
+
+Designed, built and evaluated Sentinel AI end to end: the FastAPI backend and agent coordinator, the RAG pipeline, the deterministic security checks, the React interface, the evaluation lab and the test suite.
 
 ## References
 
